@@ -40,9 +40,13 @@ class OpenAIClient(LLMClientBase):
         super().__init__(api_key, api_base, model, retry_config)
 
         # Initialize OpenAI client
+        # Mini-Agent owns retrying through async_retry, so the SDK must not
+        # add its own retries on top. Otherwise disabling retry still sends
+        # several requests, and enabling it multiplies the attempt count.
         self.client = AsyncOpenAI(
             api_key=api_key,
             base_url=api_base,
+            max_retries=0,
         )
 
     async def _make_api_request(
