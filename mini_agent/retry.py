@@ -41,6 +41,8 @@ class RetryConfig:
             exponential_base: Exponential backoff base
             retryable_exceptions: Tuple of retryable exception types
         """
+        if max_retries < 0:
+            raise ValueError("max_retries must be non-negative")
         self.enabled = enabled
         self.max_retries = max_retries
         self.initial_delay = initial_delay
@@ -97,6 +99,9 @@ def async_retry(
     def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(func)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            if not config.enabled:
+                return await func(*args, **kwargs)
+
             last_exception: Exception | None = None
 
             for attempt in range(config.max_retries + 1):

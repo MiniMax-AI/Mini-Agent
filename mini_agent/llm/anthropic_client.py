@@ -39,7 +39,10 @@ class AnthropicClient(LLMClientBase):
         super().__init__(api_key, api_base, model, retry_config)
 
         # Initialize Anthropic async client
+        # See OpenAIClient: async_retry owns retrying, so disable the
+        # SDK level retries to keep the configured attempt count exact.
         self.client = anthropic.AsyncAnthropic(
+            max_retries=0,
             base_url=api_base,
             api_key=api_key,
             default_headers={"Authorization": f"Bearer {api_key}"},
