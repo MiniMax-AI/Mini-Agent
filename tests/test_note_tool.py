@@ -1,5 +1,9 @@
 """Test cases for Session Note Tool."""
 
+import json
+import os
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -111,6 +115,115 @@ async def test_note_persistence():
 
     finally:
         Path(note_file).unlink(missing_ok=True)
+
+
+@pytest.mark.asyncio
+async def test_append_preserves_existing_utf8_notes(tmp_path):
+    """Test appending a note retains existing UTF-8 notes."""
+    note_file = tmp_path / "notes.json"
+    original = "中文 🙂"
+    note_file.write_text(
+        json.dumps([{"content": original}], ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    result = await SessionNoteTool(memory_file=str(note_file)).execute("ASCII note")
+    assert result.success
+
+    notes = json.loads(note_file.read_text(encoding="utf-8"))
+    assert [note["content"] for note in notes] == [original, "ASCII note"]
+
+    recall_result = await RecallNoteTool(memory_file=str(note_file)).execute()
+    assert recall_result.success
+    assert original in recall_result.content
+    assert "ASCII note" in recall_result.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid_content",
+    [
+        b'[{"content": "\xff"}]',
+        b"not valid json",
+    ],
+)
+async def test_unreadable_notes_file_reports_error_and_is_preserved(
+    tmp_path, invalid_content
+):
+    """Test an unreadable notes file is reported without being overwritten."""
+    note_file = tmp_path / "notes.json"
+    note_file.write_bytes(invalid_content)
+
+    record_result = await SessionNoteTool(memory_file=str(note_file)).execute(
+        "ASCII note"
+    )
+    assert not record_result.success
+    assert record_result.error is not None
+    assert "Failed to record note" in record_result.error
+    assert note_file.read_bytes() == invalid_content
+
+    recall_result = await RecallNoteTool(memory_file=str(note_file)).execute()
+    assert not recall_result.success
+    assert recall_result.error is not None
+    assert "Failed to recall notes" in recall_result.error
+
+
+def test_notes_work_under_ascii_locale(tmp_path):
+    """Test recording, recalling, and appending UTF-8 notes under a C locale."""
+    script = tmp_path / "check_notes.py"
+    script.write_text(
+        """
+import asyncio
+import json
+from pathlib import Path
+
+from mini_agent.tools.note_tool import RecallNoteTool, SessionNoteTool
+
+async def main():
+    root = Path.cwd()
+    original = "\\u4e2d\\u6587 \\U0001f642"
+    record = await SessionNoteTool(str(root / "new.json")).execute(original)
+    assert record.success, record.error
+    recorded = json.loads((root / "new.json").read_text(encoding="utf-8"))
+    assert recorded[0]["content"] == original
+
+    path = root / "existing.json"
+    path.write_text(
+        json.dumps([{"content": original}], ensure_ascii=False),
+        encoding="utf-8",
+    )
+    recall = await RecallNoteTool(str(path)).execute()
+    assert recall.success, recall.error
+    assert original in recall.content
+
+    append = await SessionNoteTool(str(path)).execute("ASCII note")
+    assert append.success, append.error
+    notes = json.loads(path.read_text(encoding="utf-8"))
+    assert [note["content"] for note in notes] == [original, "ASCII note"]
+
+asyncio.run(main())
+""",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    env.update({"LC_ALL": "C", "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0"})
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(
+            None,
+            [str(Path(__file__).resolve().parents[1]), env.get("PYTHONPATH")],
+        )
+    )
+
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 async def main():

@@ -68,16 +68,18 @@ class SessionNoteTool(Tool):
 
     def _load_from_file(self) -> list:
         """Load notes from file.
-        
-        Returns empty list if file doesn't exist (lazy loading).
+
+        Returns empty list if file doesn't exist or is empty (lazy loading).
+        Raises if the file exists but cannot be decoded or parsed.
         """
         if not self.memory_file.exists():
             return []
-        
-        try:
-            return json.loads(self.memory_file.read_text())
-        except Exception:
+
+        content = self.memory_file.read_text(encoding="utf-8")
+        if not content.strip():
             return []
+
+        return json.loads(content)
 
     def _save_to_file(self, notes: list):
         """Save notes to file.
@@ -86,7 +88,10 @@ class SessionNoteTool(Tool):
         """
         # Ensure parent directory exists when actually saving
         self.memory_file.parent.mkdir(parents=True, exist_ok=True)
-        self.memory_file.write_text(json.dumps(notes, indent=2, ensure_ascii=False))
+        self.memory_file.write_text(
+            json.dumps(notes, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
 
     async def execute(self, content: str, category: str = "general") -> ToolResult:
         """Record a session note.
@@ -176,7 +181,7 @@ class RecallNoteTool(Tool):
                     content="No notes recorded yet.",
                 )
 
-            notes = json.loads(self.memory_file.read_text())
+            notes = json.loads(self.memory_file.read_text(encoding="utf-8"))
 
             if not notes:
                 return ToolResult(
